@@ -15,7 +15,7 @@ Sepia is built in strict phases. Do not write implementation code before the cur
 | 2     | Implement, test-first. Each milestone maps to numbered FRs. | `make ci` green; acceptance tests pass  |
 | 3     | Harden and verify. Full validation harness.                 | All AC-\* tests pass; spec matches code |
 
-**Current status:** Phase 3 complete, plus a post-Phase-3 hardening pass. 231 tests passing, 2 todo (AC-F1/AC-F2 — see below). See [`docs/phase3-addendum.md`](docs/phase3-addendum.md) for the AC-\* coverage matrix.
+**Current status:** Phase 3 complete, plus several post-Phase-3 hardening passes (issues #1–#55 closed; released as v0.3.0). 546 tests passing, 2 todo (AC-F1/AC-F2 — TLS fingerprinting formally dropped, see below). See [`docs/phase3-addendum.md`](docs/phase3-addendum.md) for the AC-\* coverage matrix and [`CHANGELOG.md`](CHANGELOG.md) for the full change history.
 
 See [`docs/phase1-spec.md`](docs/phase1-spec.md) for the numbered functional requirements (FR-_) and acceptance criteria (AC-_) that govern implementation.
 

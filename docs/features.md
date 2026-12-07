@@ -166,15 +166,16 @@ The compact view is the core of Sepia's token efficiency. It is a pure, determin
 **Token budget.** Counts come from the real `cl100k_base` tokenizer (`tiktoken`), falling back to
 `characters / 4` only if the tokenizer cannot load.
 
-The committed corpus is **5 synthetic fixtures**, not 20 pages:
+The committed corpus is **25 fixtures**: twenty real pages captured via `scripts/capture-corpus.mts` (gzipped — 18 MB of JSON compresses to 0.7 MB), spanning 13 to 79,328 tokens across link lists, long articles, forms, specs, docs and app pages, plus the five original synthetic fixtures that AC-S1/AC-S2 were calibrated against:
 
-| Metric                     | CI gate | Actual on the corpus |
-| -------------------------- | ------- | -------------------- |
-| Median token count         | ≤ 900   | 80                   |
-| Max token count            | ≤ 1,500 | 111                  |
-| Interactive element recall | ≥ 95%   | passes               |
+| Metric                                  | CI gate                        |
+| --------------------------------------- | ------------------------------ |
+| Median token count (synthetic fixtures) | ≤ 900                          |
+| Max token count (synthetic fixtures)    | ≤ 1,500                        |
+| Interactive element recall              | ≥ 95%                          |
+| Per-page growth vs. captured baseline   | ≤ +15% (20 real pages, AC-S13) |
 
-The gates are regression guards with wide headroom, not a benchmark against real-world pages.
+The real-page gate is **per page**, not aggregate: each captured fixture records the token count it was captured at, and a doubling on one page cannot hide behind nineteen that did not change. Injecting serializer bloat fails 19 of 20 pages — the gate can actually fail. It remains a regression guard, not a benchmark against live sites.
 
 ---
 
@@ -250,34 +251,32 @@ return RunTrace
 
 ## 8. Fingerprint coherence
 
-Sepia patches Chromium at the BoringSSL source level so the TLS ClientHello itself matches a real Chrome build. Header-level UA spoofing is not used.
+**Scope, honestly:** Sepia does not alter TLS. Its ClientHello is whatever Playwright's Chromium sends, so JA3/JA4 identify it as ordinary headless Chrome — TLS-level fingerprinting (AC-F1/AC-F2) was formally dropped (issue #17) and `make chromium-build` refuses to run because `patches/` contains no `.patch` files. What ships and is tested is **JS- and header-level coherence**: the browser profile is set from a preset and every signal is validated as one unit before a session is used. That defeats script-level detection and does not defeat a TLS fingerprint.
 
 **Signals kept coherent as one unit:**
 
-| Signal                    | Detail                                  |
-| ------------------------- | --------------------------------------- |
-| TLS ClientHello (JA3/JA4) | Matches Chrome 130 on Linux x86_64      |
-| User-Agent                | Chrome 130 / Linux x86_64               |
-| `Sec-CH-UA` Client Hints  | Consistent with UA                      |
-| `navigator.webdriver`     | Absent or `undefined`                   |
-| `window.chrome`           | Present and consistent with real Chrome |
-| WebGL renderer / vendor   | Consistent with profile                 |
-| Canvas fingerprint        | Noise injection matching profile        |
-| System fonts              | Profile-consistent subset               |
-| Timezone / locale         | Profile-consistent                      |
+| Signal                    | Detail                                                                |
+| ------------------------- | --------------------------------------------------------------------- |
+| User-Agent                | Set from the preset; probe checks the Chrome major version            |
+| `navigator.webdriver`     | Absent or `undefined` (probe)                                         |
+| `navigator.vendor`        | `Google Inc.` (probe)                                                 |
+| `window.chrome`           | Present (probe)                                                       |
+| Timezone / locale         | Set from the preset                                                   |
+| Viewport / device scale   | Set from the preset                                                   |
+| TLS ClientHello (JA3/JA4) | **Not implemented** — reported informationally, never gates a session |
 
-**Validation harness:** before every session starts, `validateCoherence()` runs all jsProbes in the browser context. If any probe fails, the session does not start — `validateAndStart` throws. The UA probe is derived dynamically from `preset.chromeVersion` so it stays correct as the Chrome major version changes.
+**Validation harness:** before every session starts, `validateCoherence()` runs all jsProbes plus a dynamic UA probe in the browser context. If any non-TLS probe fails, the session does not start — `validateAndStart` throws. The UA probe is derived from `preset.chromeVersion` so it stays correct as the Chrome major version changes. JA3/JA4 checks are recorded but excluded from the pass/fail decision.
 
 **Built-in presets:**
 
-| Preset                    | Purpose                                                                                  |
-| ------------------------- | ---------------------------------------------------------------------------------------- |
-| `chrome-130-linux-x86_64` | Target spoofed identity — TLS + UA presents as Chrome 130 on Linux x86_64                |
-| `chrome-149-linux-x86_64` | Coherence testing with Playwright 1.61 headless shell (Chrome 149.0.7827.55, build 1228) |
+| Preset                    | Purpose                                                                          |
+| ------------------------- | -------------------------------------------------------------------------------- |
+| `chrome-149-linux-x86_64` | **Default** — matches the Playwright 1.61+ headless shell (Chrome 149.0.7827.55) |
+| `chrome-130-linux-x86_64` | Kept for unit tests and reference; no longer the default                         |
 
-The default browser profile is `chrome-130-linux-x86_64`. The `chrome-149` preset is used by fingerprint tests to validate that jsProbes and UA checks pass against the actual installed browser binary.
+The default browser profile is `chrome-149-linux-x86_64`, matching the bundled browser. A session whose configured profile is incoherent is refused before use (AC-F6).
 
-**Patched Chromium binary:** `make chromium-build` applies a 4-layer patch stack (ungoogled-chromium → rebrowser-patches → BoringSSL JA3/JA4 → profile-coherence). Takes 2–4 hours on first build. Stock Playwright Chromium is used for all other features.
+**Patched Chromium binary:** not in this repository. `patches/README.md` documents what a four-layer patch stack (ungoogled-chromium → rebrowser-patches → BoringSSL JA3/JA4 → profile-coherence) would involve — hours of builds, ~100 GB of source — for whoever takes it on.
 
 ---
 

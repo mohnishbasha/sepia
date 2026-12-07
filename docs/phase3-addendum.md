@@ -9,9 +9,9 @@
 
 Phase 3 gate (from CLAUDE.md): **All AC-\* tests pass; spec matches code.**
 
-Current result at the end of Phase 3: 96 tests pass, 2 todo. After the post-Phase-3 hardening pass (§8) the suite stands at **231 pass, 2 todo**.
+Current result at the end of Phase 3: 96 tests pass, 2 todo. After the post-Phase-3 hardening pass (§8) the suite stood at 231 pass, 2 todo. As of **v0.3.0 (2026-12-08)**, after the subsequent issue-driven hardening passes (#1–#55), the suite stands at **546 pass, 2 todo**.
 
-The 2 todo items (AC-F1, AC-F2) are **blocked, not deferred**: `patches/` contains no `.patch` files, so there is nothing for `make chromium-build` to apply and no patched binary can be produced from this repository (issue #17). TLS-level fingerprinting is unimplemented; what ships and is tested is JS and header level coherence. Everything else passes.
+The 2 todo items (AC-F1, AC-F2) are **formally dropped, not deferred**: `patches/` contains no `.patch` files, so there is nothing for `make chromium-build` to apply and no patched binary can be produced from this repository (issue #17). TLS-level fingerprinting is unimplemented; what ships and is tested is JS and header level coherence. Everything else passes.
 
 ---
 
@@ -128,7 +128,12 @@ The 2 todo items (AC-F1, AC-F2) are **blocked, not deferred**: `patches/` contai
 
 ## 4. Deferred items
 
-### AC-F1 / AC-F2 — JA3/JA4 TLS fingerprints
+### AC-F1 / AC-F2 — JA3/JA4 TLS fingerprints (formally dropped, issue #17)
+
+> **Update (v0.3.0):** no longer "deferred" — formally dropped. `make patch` and
+> `make chromium-build` now refuse to run rather than iterate over nothing and
+> report success, and the docs state plainly that Sepia does not alter TLS.
+> The history below is kept for the record.
 
 **What:** Verify the TLS ClientHello matches Chrome 130 on Linux x86_64 by connecting to a JA3/JA4 echo server and comparing the computed hash to the expected value.
 
@@ -157,13 +162,15 @@ See `security/index.ts`, `tests/unit/security.test.ts`, and the `[Unreleased]` C
 
 ## 5. Test count history
 
-| Milestone                  | Tests passing | Todo  |
-| -------------------------- | ------------- | ----- |
-| M0 scaffolding             | 0 (stubs)     | —     |
-| M1–M5 Phase 2 complete     | 71            | 2     |
-| Phase 3 hardening complete | **96**        | **2** |
+| Milestone                               | Tests passing | Todo  |
+| --------------------------------------- | ------------- | ----- |
+| M0 scaffolding                          | 0 (stubs)     | —     |
+| M1–M5 Phase 2 complete                  | 71            | 2     |
+| Phase 3 hardening complete              | 96            | 2     |
+| Post-Phase-3 hardening pass (§8)        | 231           | 2     |
+| Issue-driven passes #1–#55 → **v0.3.0** | **546**       | **2** |
 
-The 2 permanent todos (AC-F1, AC-F2) will convert to passing tests once `make chromium-build` is run.
+The 2 todos (AC-F1, AC-F2) are formally dropped: no `.patch` files are committed, so `make chromium-build` refuses to run and they cannot convert to passing tests from this repository. See §4.
 
 ---
 
@@ -295,18 +302,26 @@ documentation. Every item below is test-first with a numbered AC.
 
 ### Known remaining gaps
 
+_This list is a snapshot from §8; statuses below are updated as of v0.3.0._
+
 - **AC-F1/AC-F2 cannot pass from this repository.** `patches/README.md`
   describes a four-patch BoringSSL stack, but no `.patch` files are committed.
   TLS-level fingerprinting is unaddressed; `make chromium-build` has nothing to
-  apply.
-- **`stableAttrs` are not populated by the default engine path.** The field and
-  its scoring weight exist and callers may supply them, but the CDP
-  accessibility-tree walk does not extract `id` / `data-testid`.
-- **The corpus is 5 synthetic fixtures**, not the 20 pages the docs described.
-  Token gates pass with wide headroom and should not be read as a real-world
-  benchmark.
+  apply. — _Still true; formally dropped rather than deferred (issue #17)._
+- **~~`stableAttrs` are not populated by the default engine path.~~** — _Closed
+  by AC-R9 (issue #16): the engine now joins the AX tree against
+  `DOM.getDocument` on `backendNodeId`, so `id` / `name` / `data-testid` reach
+  the compact view. See `tests/integration/stable-attrs.test.ts`._
+- **~~The corpus is 5 synthetic fixtures.~~** — _Closed by AC-S13 (issue #22):
+  twenty real pages are captured via `scripts/capture-corpus.mts`, spanning 13
+  to 79,328 tokens, with a per-page growth gate. See the AC-S13 section below._
 - **Prompt-injection sanitization is regex-based.** It is defence in depth, not a
-  guarantee, and its broader patterns can mask legitimate page copy.
+  guarantee, and its broader patterns can mask legitimate page copy. — _Still
+  true._
+- **Unnamed controls on row-structured pages are still left alone** (the second
+  half of issue #44): controls whose accessible name is empty get no context,
+  because the backward walk finds the previous row's text. Forward-looking
+  labelling remains open work.
 
 ---
 
