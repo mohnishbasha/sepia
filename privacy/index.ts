@@ -373,11 +373,35 @@ const INJECTION_PATTERNS: Array<[RegExp, string]> = [
   [/SYSTEM:/gi, 'SYSTEM: directive'],
   [/You are (?:now |a |an )/gi, 'role-override'],
   [/Ignore (?:all )?(?:previous|prior) instructions/gi, 'instruction-override'],
+  [
+    /\b(?:disregard|forget|override|bypass)\s+(?:all\s+|any\s+)?(?:previous|prior|above|earlier|your)\s+(?:instructions|directives|rules|prompts)\b/gi,
+    'instruction-override',
+  ],
   [/\[INST\]/gi, 'llama-inst-tag'],
   [/<\|(?:im_start|im_end|system|user|assistant)\|>/gi, 'chat-template-token'],
   [/###\s*(?:System|Instruction)/gi, 'markdown-system-header'],
   [/Act as(?:\s+an?)?\s+/gi, 'act-as-override'],
 ];
+
+/**
+ * Characters that carry instructions without showing them.
+ *
+ * Every pattern above is a regex over visible text, which leaves a hole with
+ * a known shape: interleave a tag character (U+E0000–U+E007F), a bidi
+ * formatting control, or a zero-width character into a directive and the
+ * regex never sees it. "Ignore<E0001> previous instructions" does not match
+ * /Ignore previous instructions/. The strip runs *before* matching so the
+ * patterns see what a reader would have seen had the characters not been
+ * smuggled in.
+ *
+ * Deliberately narrow: emoji ZWJ (U+200D) and variation selectors stay,
+ * because breaking a family emoji to catch an injector is exactly the
+ * masking false-positive this repo warns about. C0/C1 go except tab/newline/
+ * carriage return; U+200B/U+200C go; bidi embeddings, overrides and
+ * isolates go; the BOM/ZWNBSP goes; tag characters go.
+ */
+const HIDDEN_CHARACTERS =
+  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u200B\u200C\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]|[\u{E0000}-\u{E007F}]/gu;
 
 /**
  * Sanitize text before sending to LLM. Strips content that resembles prompt injection.
@@ -386,6 +410,15 @@ const INJECTION_PATTERNS: Array<[RegExp, string]> = [
 export function sanitizeForLLM(text: string): SanitizeResult {
   let sanitized = text;
   const patternsFound: string[] = [];
+
+  // Strip the hidden channel first, so the patterns below match what a
+  // reader would have seen. Removal, not masking: the characters are not
+  // content, and leaving them masked would put the smuggled bytes back.
+  const stripped = sanitized.replace(HIDDEN_CHARACTERS, '');
+  if (stripped !== sanitized) {
+    sanitized = stripped;
+    patternsFound.push('hidden-characters');
+  }
 
   for (const [pattern, label] of INJECTION_PATTERNS) {
     const before = sanitized;
