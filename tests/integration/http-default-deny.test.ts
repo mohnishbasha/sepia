@@ -106,6 +106,19 @@ describe('SR-14 — the public list stays public', () => {
     expect((await fetch(`${url}/`)).status).toBe(200);
   });
 
+  it('reports the package version from /health, so it cannot drift', async () => {
+    const { readFileSync } = await import('node:fs');
+    const pkg = JSON.parse(
+      readFileSync(new URL('../../package.json', import.meta.url), 'utf-8'),
+    ) as { name: string; version: string };
+    const url = await listen();
+
+    const health = (await (await fetch(`${url}/health`)).json()) as { version: string };
+
+    expect(pkg.name).toBe('sepia');
+    expect(health.version).toBe(pkg.version);
+  });
+
   it('serves /metrics without credentials', async () => {
     // Kept public deliberately so probes and scrapers keep working; the point
     // of the change is that this is now a listed decision, not an omission.

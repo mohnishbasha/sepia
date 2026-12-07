@@ -21,7 +21,7 @@ Sepia solves all three:
 **1. Token-efficient compact view**
 Sepia distills each page to a compact semantic outline — one line per meaningful node — built from the accessibility tree. The model reasons about handles like `[e12] button "Sign in"`, never raw selectors. Token counts come from the real `cl100k_base` tokenizer, not a character estimate.
 
-The committed corpus is 5 synthetic fixtures (`fixtures/corpus/`), on which the median view is **80 tokens** and the maximum 111. The CI gate asserts median ≤ 900 and max ≤ 1,500, which those fixtures clear comfortably — they are regression guards, not a benchmark against real-world pages. No measured comparison against raw-DOM baselines ships in this repo.
+The committed corpus (`fixtures/corpus/`) is 25 fixtures: **twenty real pages** captured via `scripts/capture-corpus.mts` — link lists, long articles, forms, specs, docs and app pages, spanning 13 to 79,328 tokens — plus the five original synthetic fixtures. The gate is **per page**: each captured page records the token count it was captured at, and may grow 15% before the suite fails, so a doubling on one page cannot hide behind nineteen that did not change. Injecting serializer bloat fails 19 of 20 pages — the gate can actually fail. It is still a regression guard, not a benchmark against live sites; no measured comparison against raw-DOM baselines ships in this repo.
 
 **2. Stable handles that survive layout shifts**
 Handles are derived from a semantic fingerprint (`role + accessible name + ordinal among identically-named siblings`), not DOM path or position. When a site ships a redesign that moves your button to a different container, the handle stays the same. When an element is genuinely gone, Sepia marks it `stale` and stops.
@@ -493,20 +493,11 @@ interfaces/sdk  ──→ agent
 
 ## Chromium build and JA3/JA4 fingerprints
 
-Standard `make setup` installs Playwright's stock Chromium — sufficient for all features except TLS fingerprint matching (AC-F1/AC-F2). To build the patched binary:
+Standard `make setup` installs Playwright's stock Chromium. **TLS-level fingerprinting (JA3/JA4, AC-F1/AC-F2) is not implemented and was formally dropped** (issue #17): `patches/` holds a design README but no `.patch` files, so `make patch` and `make chromium-build` refuse to run rather than silently producing stock Chromium. Sepia's ClientHello is whatever Playwright's Chromium sends, so JA3/JA4 identify it as ordinary headless Chrome.
 
-```bash
-make chromium-build   # ~2–4 hours on 16-core machine; applies 4 patches to BoringSSL layer
-make test-fingerprint # AC-F1 and AC-F2 will pass once the binary exists
-```
+What _is_ implemented and tested is the JS and header layer: user-agent and Client Hints coherence, `navigator.webdriver`, locale/timezone/viewport agreement, and the probe suite in `tests/fingerprint/`. That defeats script-level detection and does not defeat a TLS fingerprint. Anyone pointing Sepia at TLS-aware anti-bot systems should know that first.
 
-**Why it takes hours:** Chromium is ~35 million lines of C++. The JA3/JA4 patch touches BoringSSL at the source level — header patching is not sufficient — so a full recompile is required on every fresh checkout.
-
-**CI strategy options:**
-
-- **Prebuilt cache** — Build once, push `bin/chromium` to a private artifact store keyed on `sha256(patches/*.patch)`. Set `CHROMIUM_CACHE_URL` to pull it in CI.
-- **sccache / goma** — Distributed C++ compilation cache; warms to ~20 min rebuild after first build.
-- **Skip and defer** — AC-F1/AC-F2 remain `todo` in CI without the binary. All 94 other tests pass on stock runners.
+`patches/README.md` documents what a four-layer patch stack would involve (hours of Chromium builds, ~100 GB of source) for whoever takes it on; `CHROMIUM_CACHE_URL` and sccache/goma remain the documented CI options if that ever happens.
 
 ---
 
@@ -520,9 +511,9 @@ make test-fingerprint # AC-F1 and AC-F2 will pass once the binary exists
 | Resilience (budget, retry, stale bail)            | `make test`          |
 | Token budget (corpus + tokenizer)                 | `make test-tokens`   |
 | Mutation (handle stability)                       | `make test-mutation` |
-| **Total**                                         | **231 pass, 2 todo** |
+| **Total**                                         | **546 pass, 2 todo** |
 
-The 2 todo items are AC-F1/AC-F2 (JA3/JA4). They cannot pass from this repository as it stands — `patches/` contains no patch files for `make chromium-build` to apply.
+The 2 todo items are AC-F1/AC-F2 (JA3/JA4), formally dropped — `patches/` contains no patch files, so they cannot pass from this repository as it stands. Everything else passes on a standard runner.
 
 ---
 

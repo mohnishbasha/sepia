@@ -9,21 +9,41 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Security
+---
 
-- **Run and session ids came from `Math.random()`.** `sessionId` names an on-disk profile directory via `createNamedProfile()`, so a predictable id lets someone guess or collide with another session's profile path, and both ids travel in traces that may be shared. They now come from `randomBytes`. (CodeQL `js/insecure-randomness`)
-- **HTTP authentication is now default-deny.** It was opt-in per route: `POST /run` called `checkAuth()` inside its own branch and the others simply never did, which made the security decision a property of where someone remembered to put a call — a route added later would have been public by omission. The decision now happens once before dispatch against an explicit `PUBLIC_ROUTES` list, so an unlisted route is refused rather than served, and an unauthenticated caller gets 401 instead of learning which routes exist. `/health`, `/` and `/metrics` stay public, now as a listed choice rather than an accident. (SR-14, CodeQL `js/user-controlled-bypass`)
+## [0.3.0] — 2026-12-08
 
 ### Added
 
 - **`make e2e`** — chains the three paths a user actually takes and checks that each stage's output is usable by the next: compile, pack, install the tarball into a clean project, drive the packed MCP server over real stdio, render the Helm chart, build the image and curl `/health` in the running container. The individual targets existed; nothing joined them, so nothing noticed when a link broke. Stages needing a daemon skip with a message rather than failing, and skips are reported. (issue #1)
 
-### Fixed
+- **`--headed` flag and `SEPIA_HEADLESS` support on `sepia run`.** Only the HTTP server could flip `browser.headless`; the interactive CLI was pinned to invisible. Precedence strongest-first: explicit `--headed` > `SEPIA_HEADLESS` > configured default. Accepted values are exact: `true`/`1` headless, `false`/`0` headed; unset or empty has no effect; anything else exits 2 with a diagnostic instead of being silently ignored. `sepia mcp` resolves the variable through the same rule (previously only exact `false` counted, so typos failed silent). (AC-I2, AC-I3, AC-I4, AC-I5, AC-I6)
+- **`abort` terminal action.** Typed `{"action":"abort","reason":"..."}` alongside `done`, validated at the boundary (`parseTerminalAction`) and never dispatched to the engine; both system prompts advertise when to use it. (AC-A9)
+- **`screenshot` action** across engine, action enum, SDK, and MCP. Writes a PNG to a path or returns base64; never enters the model context. (AC-A6)
+- **Real tokenizer.** `estimateTokens()` uses `cl100k_base` via `tiktoken` (promoted to a runtime dependency), falling back to `characters / 4` only if it cannot load. Counts run ~35% higher than the old estimate on realistic lines. (AC-S7)
+- **Action schema validation.** `parseAction()` validates required fields and field types instead of casting. (AC-A5)
+- **`stale_bail` outcome** is now produced when stale or low-confidence retries are exhausted. (AC-AG7)
+- **`pruneHandleMap()`** bounds the handle map on long single-origin sessions. (AC-R8)
+- **`--answer-only`** CLI flag; **`--allow-unauthenticated`** serve flag; `browser.settleTimeoutMs` config.
+- **Helm `serverAuth`** values for the now-mandatory HTTP bearer token.
 
-- **Dead bookkeeping in `buildState()`.** `hasState` was set true on every branch, so the `undefined` return was unreachable and the final conditional trivially true. Removed; behaviour is unchanged. (CodeQL `js/trivial-conditional`)
-- **The Docker image did not build.** `prepare: husky` runs on every install including `pnpm install --frozen-lockfile --prod`, where husky is absent by definition, so the `prod-deps` stage failed with `husky: not found`. It went unnoticed because `docker.yml` triggered only on `v*` tags and none had been pushed — the image had never been built in CI at all. `prepare` is now `husky || true`, which also unbreaks any consumer running a production install, and the workflow builds the image on every pull request (without pushing) and asserts the container serves `/health`. Found by `make e2e`. (issue #1)
+#### Security (SR-10)
+
+- **Per-domain rate limiting** — `security.rateLimitMs` config field (env: `SEPIA_RATE_LIMIT_MS`). When set, `engine.open()` waits the minimum interval between navigations to the same hostname. Uses a per-hostname last-request clock; independent domains are tracked separately.
+- **robots.txt awareness** — `security.robotsAwareness` config field (env: `SEPIA_ROBOTS_AWARENESS=true`). When enabled, `engine.open()` fetches and caches the target domain's `robots.txt` before navigating. URLs matched by `Disallow:` return `{ ok: false, error: { code: 'ROBOTS_DISALLOWED' } }`. Robots.txt is fetched with a 5-second timeout; any network failure fails open (navigation proceeds). Cache TTL: 5 minutes.
+- **`Crawl-delay` respected as rate-limit floor** — when `robotsAwareness` is enabled and the robots.txt specifies a `Crawl-delay`, that value is used as the minimum interval if it is larger than `rateLimitMs`.
+- **`security/index.ts`** — new module: `createRateLimiter()`, `createRobotsCache(agentName?)`, `parseRobotsForAgent()` (exported for testing), `isPathAllowed()`. Pure module — no browser, no LLM calls. Added to `eslint.config.mjs` core module list; cannot import from upper layers.
+- **`ROBOTS_DISALLOWED` error code** — added to `ErrorCode` union in `types/index.ts`.
+- **30 new unit tests** in `tests/unit/security.test.ts` — covers parser (wildcard/named agent, CRLF, comments, specificity), path-matching rules (longest-match, Allow-beats-Disallow), rate-limiter timing, and robots cache (mocked fetch, fail-open, TTL, crawl-delay, named agent priority).
 
 ### Changed
+
+- **BREAKING — the HTTP server requires authentication.** It refuses to start unless `SEPIA_SERVER_API_KEY` is set or `--allow-unauthenticated` / `SEPIA_ALLOW_UNAUTHENTICATED=true` is passed. Helm deployments must set `serverAuth.existingSecret` or `serverAuth.allowUnauthenticated`.
+- **BREAKING — `startServer()` returns the `http.Server`** instead of `void`.
+- **BREAKING — `SepiaEngine` and `SepiaSession` gained `screenshot`**; custom implementations must add it.
+- **`HandleRecord` gained `lastSeenSeq`**, and `SemanticFingerprint` gained `ordinalAmongSameRoleAndName`.
+- Default `browser.profile` is now `chrome-149-linux-x86_64`, matching the bundled browser.
+- Documentation corrected against the code: the JA3/JA4 patch set is not in this repository, and there is no lint rule enforcing `sepia` casing. README, `CLAUDE.md`, `docs/features.md` and the addendum were re-synced to the shipped state at release time (test counts, the 20-page corpus, fingerprint scope).
 
 - **TLS-level fingerprinting is formally dropped rather than implied.** `patches/README.md` documented a four-patch BoringSSL stack while `patches/` held no `.patch` files, so `make patch` iterated over nothing and reported success and `make chromium-build` would have produced stock Chromium. Both now refuse to run and say why. The README, `CLAUDE.md` and the addendum state plainly that Sepia does not alter TLS — its ClientHello is Playwright's Chromium, so JA3/JA4 identify it as ordinary headless Chrome — and that AC-F1/AC-F2 are blocked on missing source rather than build capacity. What ships and is tested is JS and header level coherence, which defeats script-level detection and does not defeat a TLS fingerprint; anyone pointing this at TLS-aware anti-bot systems should know that first. (issue #17)
 
@@ -60,38 +80,14 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **System prompt advertised only 4 of 18 implemented actions.** `select`, `check`, `hover`, `scroll`, `press`, `read`, `observe`, `wait`, `back`, `forward`, and `tabs.*` were implemented and validated but unreachable — the model was never told they existed. Both system prompts now advertise the full dispatchable action set with field notes; `screenshot` stays operator/SDK-only and is deliberately kept out of the model context. (AC-A10)
 - **No loop detection — repeated identical actions burned the step budget.** A model stuck on a dead element (unresponsive button, unopened modal, CAPTCHA) re-issued the same action until `maxSteps` ran out. New `agent.loopThreshold` (default `3`, bounded `[2, 20]`): when the identical action — keyed on the whole validated payload, so `scroll down 200` and `scroll up 900` stay distinct — repeats that many consecutive times with an unchanged `hashView()` of the observed view, the run stops early with `outcome: 'unable'` and a diagnostic `answer`. Pairs with issue #5's `unable` path; CLI/HTTP callers see `exit 1` / HTTP `422` with zero caller-side changes. (AC-AG10)
 - **History re-sent the full page outline every turn.** Each prior entry was `Goal + entire page outline`, so turn n re-sent everything from turns 1..n−1 — measured at 192 → 3,205 prompt tokens over 13 calls (~24k total) on a form whose structure never changed. Prior turns now keep the model's action verbatim and collapse the outline to `[page state at step N]`; only the current turn carries the full compact view. Composes with `maxHistorySteps`: count-bounded turns × non-repeating outlines = bounded prompt growth. (AC-AG11)
+- **`/health` reported a hardcoded version.** It said `0.2.0` regardless of the package, the exact staleness bug the MCP server already documented against itself. It now reads `package.json` like the MCP server does, and a test asserts the two cannot drift.
+- **Dead bookkeeping in `buildState()`.** `hasState` was set true on every branch, so the `undefined` return was unreachable and the final conditional trivially true. Removed; behaviour is unchanged. (CodeQL `js/trivial-conditional`)
+- **The Docker image did not build.** `prepare: husky` runs on every install including `pnpm install --frozen-lockfile --prod`, where husky is absent by definition, so the `prod-deps` stage failed with `husky: not found`. It went unnoticed because `docker.yml` triggered only on `v*` tags and none had been pushed — the image had never been built in CI at all. `prepare` is now `husky || true`, which also unbreaks any consumer running a production install, and the workflow builds the image on every pull request (without pushing) and asserts the container serves `/health`. Found by `make e2e`. (issue #1)
 
-### Added
+### Security
 
-- **`--headed` flag and `SEPIA_HEADLESS` support on `sepia run`.** Only the HTTP server could flip `browser.headless`; the interactive CLI was pinned to invisible. Precedence strongest-first: explicit `--headed` > `SEPIA_HEADLESS` > configured default. Accepted values are exact: `true`/`1` headless, `false`/`0` headed; unset or empty has no effect; anything else exits 2 with a diagnostic instead of being silently ignored. `sepia mcp` resolves the variable through the same rule (previously only exact `false` counted, so typos failed silent). (AC-I2, AC-I3, AC-I4, AC-I5, AC-I6)
-- **`abort` terminal action.** Typed `{"action":"abort","reason":"..."}` alongside `done`, validated at the boundary (`parseTerminalAction`) and never dispatched to the engine; both system prompts advertise when to use it. (AC-A9)
-- **`screenshot` action** across engine, action enum, SDK, and MCP. Writes a PNG to a path or returns base64; never enters the model context. (AC-A6)
-- **Real tokenizer.** `estimateTokens()` uses `cl100k_base` via `tiktoken` (promoted to a runtime dependency), falling back to `characters / 4` only if it cannot load. Counts run ~35% higher than the old estimate on realistic lines. (AC-S7)
-- **Action schema validation.** `parseAction()` validates required fields and field types instead of casting. (AC-A5)
-- **`stale_bail` outcome** is now produced when stale or low-confidence retries are exhausted. (AC-AG7)
-- **`pruneHandleMap()`** bounds the handle map on long single-origin sessions. (AC-R8)
-- **`--answer-only`** CLI flag; **`--allow-unauthenticated`** serve flag; `browser.settleTimeoutMs` config.
-- **Helm `serverAuth`** values for the now-mandatory HTTP bearer token.
-
-### Changed
-
-- **BREAKING — the HTTP server requires authentication.** It refuses to start unless `SEPIA_SERVER_API_KEY` is set or `--allow-unauthenticated` / `SEPIA_ALLOW_UNAUTHENTICATED=true` is passed. Helm deployments must set `serverAuth.existingSecret` or `serverAuth.allowUnauthenticated`.
-- **BREAKING — `startServer()` returns the `http.Server`** instead of `void`.
-- **BREAKING — `SepiaEngine` and `SepiaSession` gained `screenshot`**; custom implementations must add it.
-- **`HandleRecord` gained `lastSeenSeq`**, and `SemanticFingerprint` gained `ordinalAmongSameRoleAndName`.
-- Default `browser.profile` is now `chrome-149-linux-x86_64`, matching the bundled browser.
-- Documentation corrected against the code: the JA3/JA4 patch set is not in this repository, the corpus is 5 synthetic fixtures rather than 20 pages, `stableAttrs` are not populated by the default engine path, and there is no lint rule enforcing `sepia` casing.
-
-### Added
-
-#### Security (SR-10)
-
-- **Per-domain rate limiting** — `security.rateLimitMs` config field (env: `SEPIA_RATE_LIMIT_MS`). When set, `engine.open()` waits the minimum interval between navigations to the same hostname. Uses a per-hostname last-request clock; independent domains are tracked separately.
-- **robots.txt awareness** — `security.robotsAwareness` config field (env: `SEPIA_ROBOTS_AWARENESS=true`). When enabled, `engine.open()` fetches and caches the target domain's `robots.txt` before navigating. URLs matched by `Disallow:` return `{ ok: false, error: { code: 'ROBOTS_DISALLOWED' } }`. Robots.txt is fetched with a 5-second timeout; any network failure fails open (navigation proceeds). Cache TTL: 5 minutes.
-- **`Crawl-delay` respected as rate-limit floor** — when `robotsAwareness` is enabled and the robots.txt specifies a `Crawl-delay`, that value is used as the minimum interval if it is larger than `rateLimitMs`.
-- **`security/index.ts`** — new module: `createRateLimiter()`, `createRobotsCache(agentName?)`, `parseRobotsForAgent()` (exported for testing), `isPathAllowed()`. Pure module — no browser, no LLM calls. Added to `eslint.config.mjs` core module list; cannot import from upper layers.
-- **`ROBOTS_DISALLOWED` error code** — added to `ErrorCode` union in `types/index.ts`.
-- **30 new unit tests** in `tests/unit/security.test.ts` — covers parser (wildcard/named agent, CRLF, comments, specificity), path-matching rules (longest-match, Allow-beats-Disallow), rate-limiter timing, and robots cache (mocked fetch, fail-open, TTL, crawl-delay, named agent priority).
+- **Run and session ids came from `Math.random()`.** `sessionId` names an on-disk profile directory via `createNamedProfile()`, so a predictable id lets someone guess or collide with another session's profile path, and both ids travel in traces that may be shared. They now come from `randomBytes`. (CodeQL `js/insecure-randomness`)
+- **HTTP authentication is now default-deny.** It was opt-in per route: `POST /run` called `checkAuth()` inside its own branch and the others simply never did, which made the security decision a property of where someone remembered to put a call — a route added later would have been public by omission. The decision now happens once before dispatch against an explicit `PUBLIC_ROUTES` list, so an unlisted route is refused rather than served, and an unauthenticated caller gets 401 instead of learning which routes exist. `/health`, `/` and `/metrics` stay public, now as a listed choice rather than an accident. (SR-14, CodeQL `js/user-controlled-bypass`)
 
 ---
 
@@ -208,6 +204,7 @@ Initial public release. Covers Phase 2 (M0–M5 implementation) and Phase 3 (har
 
 ---
 
-[Unreleased]: https://github.com/mohnishbasha/sepia/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/mohnishbasha/sepia/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/mohnishbasha/sepia/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/mohnishbasha/sepia/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/mohnishbasha/sepia/releases/tag/v0.1.0

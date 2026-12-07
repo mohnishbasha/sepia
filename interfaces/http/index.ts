@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
+import { createRequire } from 'node:module';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { createAgent } from '../../agent/index.js';
 import { createBrowserPool } from '../../engine/index.js';
@@ -8,6 +9,27 @@ import type { SepiaConfig } from '../../config/index.js';
 import type { RunTrace } from '../../agent/index.js';
 
 const DEFAULT_MAX_BODY_BYTES = 1_000_000;
+
+/**
+ * Sepia's own version, reported by `/health`.
+ *
+ * Read from package.json rather than hardcoded, because a hardcoded version
+ * silently goes stale — the MCP server learned this the hard way (it reported
+ * 0.1.0 long after the package reached 0.2.0), and `/health` had the same
+ * latent bug. Resolved from both the source tree and dist/.
+ */
+function packageVersion(): string {
+  const require = createRequire(import.meta.url);
+  for (const path of ['../../package.json', '../../../package.json']) {
+    try {
+      const pkg = require(path) as { name?: string; version?: string };
+      if (pkg.name === 'sepia' && typeof pkg.version === 'string') return pkg.version;
+    } catch {
+      // try the next candidate
+    }
+  }
+  return '0.0.0';
+}
 
 export interface ServeOptions {
   port?: number;
@@ -222,7 +244,7 @@ export function startServer(opts: ServeOptions = {}): Server {
     if (!PUBLIC_ROUTES.has(url) && !checkAuth(req, res)) return;
 
     if (req.method === 'GET' && (url === '/health' || url === '/')) {
-      json(res, 200, { ok: true, version: '0.2.0', inflight, maxConcurrent });
+      json(res, 200, { ok: true, version: packageVersion(), inflight, maxConcurrent });
       return;
     }
 
