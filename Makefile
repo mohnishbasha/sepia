@@ -9,7 +9,7 @@ export TMPDIR
 .PHONY: help setup install build run dev \
         test test-unit test-contract test-integration \
         test-tokens test-mutation test-fingerprint \
-        test-leak test-boundary test-resilience test-example \
+        test-leak test-boundary test-resilience test-load test-example \
         run-example lint fmt fmt-check typecheck security ci clean \
         cli-link cli-watch cli-unlink \
         patch chromium-build patch-check \
@@ -98,6 +98,9 @@ test-boundary: ## Data-boundary audit tests
 
 test-resilience: ## Resilience tests — slow network, dropped session (requires engine + M3)
 	pnpm vitest run tests/resilience
+
+test-load: ## NFR-6 load test — 10 concurrent isolated sessions (opt-in; heavy, not in `make ci`)
+	SEPIA_LOAD_TEST=1 pnpm vitest run tests/resilience/nfr6-load.test.ts
 
 test-example: ## Research-assistant example smoke tests (requires M3)
 	pnpm vitest run tests/example

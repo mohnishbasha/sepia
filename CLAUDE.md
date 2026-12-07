@@ -89,6 +89,7 @@ make test           # full suite
 make test-unit      # unit tests only
 make test-tokens    # token-budget suite (M1+)
 make test-mutation  # mutation suite (M2+)
+make test-load      # NFR-6 load test — 10 concurrent sessions (opt-in; heavy, not in `make ci`)
 make ci             # full CI gate: build + lint + typecheck + test + security
 make security       # pnpm audit (fails on critical CVEs)
 make lint           # ESLint
