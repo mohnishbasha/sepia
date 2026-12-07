@@ -307,6 +307,12 @@ documentation. Every item below is test-first with a numbered AC.
   benchmark.
 - **Prompt-injection sanitization is regex-based.** It is defence in depth, not a
   guarantee, and its broader patterns can mask legitimate page copy.
+  — _Partially addressed: the hidden-channel hole (invisible characters
+  defeating the patterns) is closed by a pre-match strip of tag characters,
+  bidi controls, zero-width characters and the BOM, and the instruction-
+  override family now covers `disregard`/`forget`/`override`/`bypass` variants.
+  The strip is deliberately narrow — emoji ZWJ sequences are preserved — and
+  the sanitizer remains regex, not semantics._
 
 ---
 

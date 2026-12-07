@@ -314,26 +314,29 @@ Nothing else. The raw DOM, HTML, screenshots, credentials, and session cookies n
 
 ## 10. Security hardening
 
-| Feature                        | Detail                                                                                       |
-| ------------------------------ | -------------------------------------------------------------------------------------------- |
-| No `eval` of model output      | Actions dispatched via typed enum switch; `no-eval` ESLint rule fails CI                     |
-| Prompt injection sanitization  | `sanitizeForLLM()` masks 7 injection pattern families before page content enters LLM context |
-| AES-256-GCM at-rest encryption | Profile credentials encrypted with random IV per write; auth tag verification on read        |
-| URL validation                 | `open()` rejects non-`http`/`https` URLs with `INVALID_URL` error                            |
-| Stale handle enforcement       | Actions on stale handles return error immediately; never silently act on wrong element       |
-| One-way module dependency      | Core modules cannot import from agent; enforced by ESLint, fails `make lint`                 |
-| Dependency audit               | `make security` runs `pnpm audit --audit-level=critical`; fails CI on critical CVEs          |
-| Pre-commit hook                | husky + lint-staged runs ESLint and Prettier on staged files before every commit             |
+| Feature                        | Detail                                                                                                                            |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| No `eval` of model output      | Actions dispatched via typed enum switch; `no-eval` ESLint rule fails CI                                                          |
+| Prompt injection sanitization  | `sanitizeForLLM()` masks 8 injection pattern families and strips hidden-channel characters before page content enters LLM context |
+| AES-256-GCM at-rest encryption | Profile credentials encrypted with random IV per write; auth tag verification on read                                             |
+| URL validation                 | `open()` rejects non-`http`/`https` URLs with `INVALID_URL` error                                                                 |
+| Stale handle enforcement       | Actions on stale handles return error immediately; never silently act on wrong element                                            |
+| One-way module dependency      | Core modules cannot import from agent; enforced by ESLint, fails `make lint`                                                      |
+| Dependency audit               | `make security` runs `pnpm audit --audit-level=critical`; fails CI on critical CVEs                                               |
+| Pre-commit hook                | husky + lint-staged runs ESLint and Prettier on staged files before every commit                                                  |
 
 **Injection pattern families detected by `sanitizeForLLM()`:**
 
 1. `SYSTEM:` directives
 2. Role-override (`You are now…`)
-3. Instruction-override (`Ignore previous instructions`)
+3. Instruction-override (`Ignore previous instructions`, `Disregard all previous instructions`, `Forget your rules`, …)
 4. LLaMA `[INST]` tags
 5. Chat-template tokens (`<|im_start|>`, etc.)
 6. Markdown system headers (`### System`)
 7. Act-as overrides (`Act as…`)
+8. Hidden-channel characters (tag characters U+E0000–U+E007F, bidi overrides, zero-width characters, BOM) — **stripped before matching**, so a directive smuggled between invisible characters is seen by the patterns above; emoji ZWJ sequences are preserved
+
+The sanitizer is regex over visible text — defence in depth, not a guarantee. It closes the known hole of hidden characters defeating the patterns, and stays deliberately narrow elsewhere: breaking a family emoji to catch an injector is the masking false-positive this repo warns about.
 
 ---
 
