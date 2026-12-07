@@ -624,7 +624,8 @@ same group, because past it we are in a different row.
 It applies only to nodes that have a name. An unnamed control — Hacker News's
 upvote arrows are `link ""` — is identified by what comes _after_ it, and the
 backward walk produced the previous row's text every time. Confidently wrong is
-worse than blank, so those are left alone and the second half of #44 stands.
+worse than blank, so at the time those were left alone and the second half of
+#44 stood. It has since been closed by the forward walk below (AC-S14).
 
 Trimming now happens _before_ distinctness is judged. Two headlines sharing an
 opening clause could previously pass the check and then collapse to the same
@@ -756,3 +757,39 @@ Fixtures are gzipped — 18 MB of JSON compresses to 0.7 MB, and a committed
 corpus should not cost every clone 18 MB. The five original synthetic fixtures
 stay: AC-S1/AC-S2 were calibrated against them and other suites reference them
 by name.
+
+---
+
+## AC-S14 — unnamed controls are labelled from what follows them (issue #44, second half)
+
+The AC-S12 backward walk labels a colliding control from the text _above_ it.
+That works for a named control like `link "hide"` sitting under its story
+title. It cannot work for an unnamed control — Hacker News's upvote arrows are
+`link ""` — because everything behind an arrow belongs to the _previous_ row:
+measured, the backward walk returned the previous row's subtext every time, and
+thirty arrows stayed identical lines.
+
+The second half of #44 is the mirror image. An unnamed control is identified by
+what comes _after_ it, so `followingRowText()` walks forward for the first
+shallower node with useful text, stopping at the next member of the colliding
+group (past it we are in the next row). The same guards apply as the backward
+walk, mirrored: junk fails `isUsefulContext()`, the label is trimmed to the
+same budget, and distinctness is judged after trimming.
+
+Direction is chosen by whether a control has a name, not by which side happens
+to hold text. A named control is never forward-labelled even when a tempting
+label follows it; an unnamed control is never backward-labelled. This keeps the
+two walks from fighting over the same node.
+
+**Measured on the corpus.** The gate is per page, so the growth is declared
+here rather than hidden: Hacker News front and newest each grow ~7–9% (thirty
+arrows now carry their story titles), well inside the 15% tolerance, and the
+five synthetic fixtures are untouched because they contain no unnamed colliding
+controls. A page whose unnamed controls do not collide is untouched.
+
+**Known limitation.** An unnamed control sitting at the _end_ of its row is
+labelled from the next row's leading text. The flat view carries no row
+boundary, so "the first text after" and "the text of the next row" are the same
+walk, and nothing in the geometry separates them. The pages measured (Hacker
+News) lead their rows with the unnamed control, which is the case this walk
+exists for; trailing controls are the case to measure next.
