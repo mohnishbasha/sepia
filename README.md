@@ -520,6 +520,7 @@ make test-fingerprint # AC-F1 and AC-F2 will pass once the binary exists
 | Resilience (budget, retry, stale bail)            | `make test`          |
 | Token budget (corpus + tokenizer)                 | `make test-tokens`   |
 | Mutation (handle stability)                       | `make test-mutation` |
+| Load (NFR-6: 10 concurrent sessions, opt-in)      | `make test-load`     |
 | **Total**                                         | **231 pass, 2 todo** |
 
 The 2 todo items are AC-F1/AC-F2 (JA3/JA4). They cannot pass from this repository as it stands — `patches/` contains no patch files for `make chromium-build` to apply.
