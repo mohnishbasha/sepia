@@ -514,7 +514,7 @@ const CONTEXT_LOOKBACK_NODES = 30;
  * Only for nodes that have a name of their own. An unnamed control — Hacker
  * News's upvote arrows are `link ""` — is identified by what comes *after* it,
  * and measuring the backward walk on those produced the previous row's text
- * every time. Confidently wrong is worse than blank, so they are left alone.
+ * every time. They are handled by `followingRowText()` instead (AC-S14).
  */
 /** Identity of a colliding group: same role, same accessible name. */
 function contextKey(n: CompactNode): string {
@@ -541,6 +541,60 @@ function precedingRowText(
     const name = tidy(node.name);
     if (name === '' || !isUsefulContext(name)) continue;
     if (name.toLowerCase().includes(own)) continue;
+    return name;
+  }
+  return undefined;
+}
+
+/**
+ * The mirror image of `precedingRowText()` for controls that have no name of
+ * their own (AC-S14, issue #44 second half).
+ *
+ * An unnamed control — Hacker News's upvote arrows are `link ""` — cannot use
+ * the backward walk: everything behind it belongs to the previous row, which
+ * is how the backward walk measured "confidently wrong" on them. They are
+ * identified by what comes *after*: the first shallower node with useful text
+ * before the walk reaches the next member of the group, which is the row the
+ * control actually belongs to.
+ *
+ * The same two guards apply, mirrored:
+ *
+ * - The walk stops at another member of the colliding group — past it we are
+ *   in the next row.
+ * - Junk fails `isUsefulContext()` as usual, and the label is trimmed to the
+ *   same budget.
+ *
+ * Only for unnamed controls. A named control keeps the backward walk even
+ * when something tempting follows it: the direction a control is labelled
+ * from is decided by whether it has a name, not by which side happens to
+ * have text.
+ *
+ * Known limitation: an unnamed control sitting at the *end* of its row is
+ * labelled from the next row's leading text. The flat view carries no row
+ * boundary, so "the first text after" and "the text of the next row" are the
+ * same walk, and nothing in the geometry separates them. The pages measured
+ * (Hacker News) lead their rows with the unnamed control, which is the case
+ * this walk exists for; trailing controls are the case to measure next.
+ */
+function followingRowText(
+  nodes: CompactNode[],
+  index: number,
+  groupKey: string,
+): string | undefined {
+  const self = nodes[index];
+  if (self === undefined) return undefined;
+  const own = self.name.toLowerCase().trim();
+  if (own !== '') return undefined;
+
+  const stop = Math.min(nodes.length - 1, index + CONTEXT_LOOKBACK_NODES);
+  for (let i = index + 1; i <= stop; i++) {
+    const node = nodes[i];
+    if (node === undefined) continue;
+    if (node.handle !== undefined && contextKey(node) === groupKey) return undefined;
+    if (node.indent >= self.indent) continue;
+
+    const name = tidy(node.name);
+    if (name === '' || !isUsefulContext(name)) continue;
     return name;
   }
   return undefined;
@@ -612,7 +666,13 @@ function attachContext(nodes: CompactNode[]): void {
     // check below, so the group ended up with no labels at all (issue #44).
     const chosen = distinguishes(fromWalk)
       ? fromWalk
-      : group.map(({ index }) => trim(precedingRowText(nodes, index, groupKey)));
+      : group.map(({ node, index }) =>
+          trim(
+            node.name.trim() === ''
+              ? followingRowText(nodes, index, groupKey)
+              : precedingRowText(nodes, index, groupKey),
+          ),
+        );
 
     if (!distinguishes(chosen)) continue;
 

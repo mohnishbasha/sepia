@@ -364,21 +364,16 @@ describe('AC-S12 — rows', () => {
     expect(labels[1]).not.toContain('How Complex Systems Fail');
   });
 
-  it('leaves unnamed controls alone', () => {
-    // An unnamed control is identified by what comes *after* it — Hacker News's
-    // upvote arrows are `link ""` sitting before their story. Walking backwards
-    // yields the previous row every time, so it is left blank rather than
-    // labelled with something confidently wrong.
-    // Shaped as Hacker News actually is: the arrow sits in an *unnamed* cell,
-    // and the title it belongs to is in the cell that follows.
+  it('leaves unnamed controls with nothing useful after them blank', () => {
+    // Two unnamed controls with only unnamed cells between them: the forward
+    // walk has nothing to find before it reaches the next member of the group,
+    // so they stay blank rather than labelled with something confidently wrong.
     const withArrows: AXSnapshot = {
       role: 'WebArea',
       name: 'Feed',
       children: [
         { role: 'cell', name: '', children: [{ role: 'link', name: '' }] },
-        { role: 'cell', name: 'Story one', children: [{ role: 'link', name: 'Story one' }] },
         { role: 'cell', name: '', children: [{ role: 'link', name: '' }] },
-        { role: 'cell', name: 'Story two', children: [{ role: 'link', name: 'Story two' }] },
       ],
     };
 
@@ -406,5 +401,108 @@ describe('AC-S12 — rows', () => {
 
     const named = labels.filter((l): l is string => l !== undefined);
     expect(new Set(named).size).toBe(named.length);
+  });
+});
+
+/**
+ * AC-S14 — unnamed controls are identified by what follows them (issue #44,
+ * second half).
+ *
+ * Hacker News's upvote arrows are `link ""`: no name, and everything behind
+ * them belongs to the previous row. AC-S12's backward walk refuses to guess
+ * for them, which left thirty identical lines. They are identified by what
+ * comes *after* — on HN, their own story's title cell, the first shallower
+ * node before the next row begins.
+ */
+describe('AC-S14 — forward labels for unnamed controls', () => {
+  /** HN row shape: an unnamed cell holding the arrow, then the named title cell. */
+  function storyWithArrow(title: string): AXSnapshot[] {
+    return [
+      { role: 'cell', name: '', children: [{ role: 'link', name: '' }] },
+      { role: 'cell', name: title, children: [{ role: 'link', name: title }] },
+    ];
+  }
+
+  const FEED: AXSnapshot = {
+    role: 'WebArea',
+    name: 'Feed',
+    children: [
+      ...storyWithArrow('How Complex Systems Fail'),
+      ...storyWithArrow('The Vibe Tax'),
+      ...storyWithArrow('What Is a Harness'),
+    ],
+  };
+
+  const arrows = (snapshot: AXSnapshot): Array<string | undefined> =>
+    serialize(snapshot, null, {})
+      .nodes.filter((n) => n.role === 'link' && n.name === '')
+      .map((n) => n.context);
+
+  it('labels each unnamed arrow with the row it belongs to', () => {
+    const found = arrows(FEED);
+
+    expect(found).toHaveLength(3);
+    expect(found[0]).toContain('How Complex Systems Fail');
+    expect(found[1]).toContain('The Vibe Tax');
+    expect(found[2]).toContain('What Is a Harness');
+  });
+
+  it('never forward-labels a named control', () => {
+    // The backward walk owns named controls. The first "Go" has nothing useful
+    // before it and a tempting label after it: it stays blank rather than
+    // being relabelled from the wrong side. The second "Go" is labelled from
+    // its preceding text — the AC-S12 backward walk, unchanged. Which side a
+    // control is labelled from is decided by its name, not by where text
+    // happens to be.
+    const named: AXSnapshot = {
+      role: 'WebArea',
+      name: '',
+      children: [
+        { role: 'cell', name: '', children: [button('Go')] },
+        { role: 'cell', name: 'Trailing label', children: [] },
+        { role: 'cell', name: '', children: [button('Go')] },
+      ],
+    };
+
+    const found = serialize(named, null, {})
+      .nodes.filter((n) => n.handle !== undefined)
+      .map((n) => n.context);
+    expect(found[0]).toBeUndefined();
+    expect(found[1]).toBe('Trailing label');
+  });
+
+  it('rejects junk text as a forward label', () => {
+    // Divider punctuation between the arrow and the story is not a label; the
+    // walk looks past it for something real, and gives up when there is none.
+    const withJunk: AXSnapshot = {
+      role: 'WebArea',
+      name: 'Feed',
+      children: [
+        { role: 'cell', name: '', children: [{ role: 'link', name: '' }] },
+        { role: 'cell', name: '| |', children: [] },
+        { role: 'cell', name: '', children: [{ role: 'link', name: '' }] },
+        { role: 'cell', name: 'Real story', children: [{ role: 'link', name: 'Real story' }] },
+      ],
+    };
+
+    const found = arrows(withJunk);
+    expect(found[0]).toBeUndefined();
+    expect(found[1]).toContain('Real story');
+  });
+
+  it('caps a very long forward label rather than pasting a paragraph', () => {
+    const long: AXSnapshot = {
+      role: 'WebArea',
+      name: 'Feed',
+      children: [
+        { role: 'cell', name: '', children: [{ role: 'link', name: '' }] },
+        { role: 'cell', name: 'x'.repeat(400), children: [] },
+        { role: 'cell', name: '', children: [{ role: 'link', name: '' }] },
+        { role: 'cell', name: 'second', children: [] },
+      ],
+    };
+
+    const found = arrows(long);
+    expect(found[0]?.length).toBeLessThanOrEqual(80);
   });
 });
